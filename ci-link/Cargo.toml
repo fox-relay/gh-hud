@@ -1,0 +1,10 @@
+[package]
+name = "ci"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+crossterm = "0.29.0"
+ratatui = "0.30.2"
+serde_json = "1"
+hud-updater = { path = "../hud-updater" }
