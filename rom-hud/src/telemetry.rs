@@ -993,21 +993,51 @@ fn detect_build_meta(rom_root: &Path, out_dir: &Path) -> (String, String, Option
     let mut soong_file = None;
 
     if let Ok(entries) = fs::read_dir(out_dir.join("soong")) {
-        let mut newest = None;
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("soong.") && name.ends_with(".variables") {
-                if let Ok(m) = entry.metadata().and_then(|m| m.modified()) {
-                    if newest.map(|t| m > t).unwrap_or(true) {
-                        newest = Some(m);
-                        soong_target =
-                            name["soong.".len()..name.len() - ".variables".len()].to_string();
-                        soong_file = Some(entry.path());
+            let mut newest = None;
+            let mut legacy_vars = None;
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name == "soong.variables" {
+                    legacy_vars = Some(entry.path());
+                    continue;
+                }
+                if let Some(prod) = name
+                    .strip_prefix("soong.")
+                    .and_then(|s| s.strip_suffix(".variables"))
+                {
+                    if prod.is_empty() {
+                        continue;
+                    }
+                    if let Ok(m) = entry.metadata().and_then(|m| m.modified()) {
+                        if newest.map(|t| m > t).unwrap_or(true) {
+                            newest = Some(m);
+                            soong_target = prod.to_string();
+                            soong_file = Some(entry.path());
+                        }
                     }
                 }
             }
+    
+            // Android 13 and older write un-suffixed `out/soong/soong.variables`
+            if soong_file.is_none() {
+                if let Some(path) = legacy_vars {
+                    if let Ok(raw) = fs::read_to_string(&path) {
+                        for line in raw.lines() {
+                            if line.contains("\"DeviceProduct\"") {
+                                if let Some((_, rhs)) = line.split_once(':') {
+                                    let v = rhs.trim().trim_matches(|c| c == ',' || c == '"');
+                                    if !v.is_empty() {
+                                        soong_target = v.to_string();
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    soong_file = Some(path);
+                }
+            }
         }
-    }
 
     let target = ["HUD_TARGET", "LUNCH_TARGET", "BUILD_TARGET", "ROM_PRODUCT"]
         .iter()
